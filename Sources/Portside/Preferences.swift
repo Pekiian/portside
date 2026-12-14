@@ -17,6 +17,7 @@ final class Preferences: ObservableObject {
         static let sectionByPort = "sectionByPort"    // [portString: section name]
         static let collapsed = "collapsedSections"    // [String]
         static let backgroundCollapsed = "backgroundCollapsed"
+        static let openShortcut = "openShortcut"      // JSON-encoded Shortcut
     }
 
     @Published var showSystem: Bool {
@@ -37,6 +38,12 @@ final class Preferences: ObservableObject {
     @Published private(set) var sections: [String]
     @Published private(set) var sectionByPort: [Int: String]
     @Published private(set) var collapsedSections: Set<String>
+    /// Opens and closes the popover from anywhere. None until the user records one.
+    @Published var openShortcut: Shortcut? {
+        didSet {
+            defaults.set(openShortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.openShortcut)
+        }
+    }
     @Published var backgroundCollapsed: Bool {
         didSet { defaults.set(backgroundCollapsed, forKey: Key.backgroundCollapsed) }
     }
@@ -54,6 +61,8 @@ final class Preferences: ObservableObject {
         sectionByPort = Self.portKeyed(defaults.dictionary(forKey: Key.sectionByPort))
         collapsedSections = Set(defaults.stringArray(forKey: Key.collapsed) ?? [])
         backgroundCollapsed = defaults.bool(forKey: Key.backgroundCollapsed)
+        openShortcut = defaults.data(forKey: Key.openShortcut)
+            .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
     }
 
     /// UserDefaults only takes string keys, so port maps are stored as "3000": value.

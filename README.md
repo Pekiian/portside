@@ -35,6 +35,10 @@ Ports you're working on sort first. Spotify, a helper daemon and an updater sort
 
 The split needs no list of app names: a GUI app is launched by Finder or launchd and inherits `/` as its working directory, while a dev server is started from a checkout and inherits that. So a row is yours when it runs from a real directory, or when a container stands behind it. Whatever you install next month is classified correctly without Portside knowing it exists.
 
+## Keyboard
+
+**Esc** closes the popover (or backs out of a rename or a Stop All). Record a shortcut under **Settings → Open Portside** to open and close it from any app; it needs ⌘, ⌥ or ⌃, and no Accessibility permission.
+
 ## Stopping things
 
 **Kill** sends SIGTERM, then SIGKILL after three seconds. On a container row it's **Stop Container** instead, through Docker's socket: every published port belongs to Docker's one `com.docker.backend` process, so signalling that pid would stop every container on the machine.
