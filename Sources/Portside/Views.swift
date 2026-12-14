@@ -637,6 +637,31 @@ struct EmptyStateView: View {
 
 // MARK: - Settings (inline panel, reactive via @EnvironmentObject prefs)
 
+/// Click, then type the combination. Esc cancels, the x clears it.
+struct ShortcutRecorder: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var prefs: Preferences
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.isRecordingShortcut.toggle() } label: {
+                Text(model.isRecordingShortcut ? "Type shortcut…" : prefs.openShortcut?.display ?? "Record Shortcut")
+                    .frame(minWidth: 96)
+            }
+            .pointingHand()
+            if prefs.openShortcut != nil, !model.isRecordingShortcut {
+                Button { prefs.openShortcut = nil } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .help("Remove shortcut")
+                .pointingHand()
+            }
+        }
+    }
+}
+
 struct SettingsPanel: View {
     @EnvironmentObject var prefs: Preferences
 
@@ -651,6 +676,11 @@ struct SettingsPanel: View {
             Toggle("Show background apps", isOn: $prefs.showBackgroundApps).pointingHand()
             Toggle("Launch at login", isOn: $prefs.launchAtLogin).pointingHand()
             Toggle("Notify when a pinned port stops", isOn: $prefs.notifyOnStopPinned).pointingHand()
+            HStack {
+                Text("Open Portside")
+                Spacer()
+                ShortcutRecorder()
+            }
 
             // the build this came from, so "am I on the latest?" is answerable
             Text(verbatim: "Portside \(Self.version)")

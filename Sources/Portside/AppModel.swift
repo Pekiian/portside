@@ -43,10 +43,19 @@ final class AppModel: ObservableObject {
     @Published var isMenuOpen = false {
         didSet {
             restartPolling()
-            if !isMenuOpen { pendingStop = nil }   // closing the popover cancels
+            if !isMenuOpen {   // closing the popover cancels
+                pendingStop = nil
+                isRecordingShortcut = false
+            }
         }
     }
     @Published var pendingStop: PendingStop?
+    /// The next key combination typed becomes the open shortcut. The current
+    /// one is off meanwhile, so pressing it again records it instead of closing.
+    @Published var isRecordingShortcut = false {
+        didSet { hotKey.set(isRecordingShortcut ? nil : prefs.openShortcut) }
+    }
+    private let hotKey = HotKey()
 
     let prefs = Preferences()
     private let scanner = PortScanner()
@@ -72,6 +81,15 @@ final class AppModel: ObservableObject {
         prefs.$sectionByPort.dropFirst().sink { [weak self] _ in self?.refreshNow() }.store(in: &cancellables)
         prefs.$showSystem.dropFirst().sink { [weak self] _ in self?.refreshNow() }.store(in: &cancellables)
         prefs.$showBackgroundApps.dropFirst().sink { [weak self] _ in self?.refreshNow() }.store(in: &cancellables)
+
+        hotKey.onPress = { [weak self] in MainActor.assumeIsolated { self?.toggleMenu() } }
+        hotKey.set(prefs.openShortcut)
+        // only sees keys while the popover is key, which is when Esc should act
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let esc = event.keyCode == 53, shortcut = Shortcut(event: event)
+            let consumed = MainActor.assumeIsolated { self?.handleKey(esc: esc, shortcut: shortcut) ?? false }
+            return consumed ? nil : event
+        }
 
         restartPolling()
     }
@@ -268,6 +286,40 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: keyboard
+
+    /// Opens or closes the popover by clicking the menu bar icon, so
+    /// MenuBarExtra's own idea of whether it's shown stays right, and the click
+    /// activates the app so Esc reaches the popover. SwiftUI has no API for
+    /// this; the status item hangs off its window.
+    func toggleMenu() {
+        NSApp.windows.lazy
+            .filter { $0.className.contains("NSStatusBarWindow") && $0.responds(to: Selector(("statusItem"))) }
+            .compactMap { $0.value(forKey: "statusItem") as? NSStatusItem }
+            .first?.button?.performClick(nil)
+    }
+
+    /// True when the key was handled here and shouldn't go on to the view.
+    private func handleKey(esc: Bool, shortcut: Shortcut?) -> Bool {
+        if isRecordingShortcut {
+            if esc {
+                isRecordingShortcut = false
+            } else if let shortcut {
+                prefs.openShortcut = shortcut
+                isRecordingShortcut = false
+            } else {
+                NSSound.beep()   // needs ⌘, ⌥ or ⌃
+            }
+            return true
+        }
+        guard esc, isMenuOpen else { return false }
+        if pendingStop != nil { cancelPendingStop(); return true }
+        // a rename in progress takes Esc to cancel itself
+        if NSApp.keyWindow?.firstResponder is NSText { return false }
+        toggleMenu()
+        return true
+    }
+
     // MARK: sleep / wake gating
 
     private func observeSleepWake() {
@@ -310,3 +362,4 @@ final class AppModel: ObservableObject {
         UNUserNotificationCenter.current().add(req)
     }
 }
+
