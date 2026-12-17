@@ -108,3 +108,27 @@ import Testing
                                service: "postgres", workingDir: "/tmp/wa-gateway")
     #expect(dockerOrphanReason(gone, workspaces: w) == nil)
 }
+
+@Test func branchesSayWhatAStackIsFor() {
+    #expect(branchTitle("CHE-1144/gmaps-analytics-api") == "Gmaps analytics api")
+    #expect(branchTitle("pedro/che-77-fix_login") == "Fix login")
+    #expect(branchTitle("CHE-9") == "CHE-9")
+    // a worktree's .git is a pointer to where HEAD lives
+    let files = ["/w/x/.git": "gitdir: /r/.git/worktrees/x\n",
+                 "/r/.git/worktrees/x/HEAD": "ref: refs/heads/CHE-1144/gmaps-analytics-api\n",
+                 "/c/.git/HEAD": "ref: refs/heads/main\n",
+                 "/d/.git/HEAD": "0123abcd\n"]
+    #expect(checkedOutBranch("/w/x", read: { files[$0] }) == "CHE-1144/gmaps-analytics-api")
+    #expect(checkedOutBranch("/c", read: { files[$0] }) == "main")
+    #expect(checkedOutBranch("/d", read: { files[$0] }) == nil)    // detached
+    #expect(checkedOutBranch("/none", read: { files[$0] }) == nil)
+
+    // a stack outside any workspace is named by its branch, ahead of the ticket
+    var stack = DockerContainer(name: "che1144-postgres-1", image: "postgres", project: "che1144",
+                                service: "postgres", workingDir: "/w/x")
+    stack.branch = "CHE-1144/gmaps-analytics-api"
+    #expect(dockerRowName(stack, workspaces: ConductorWorkspaces()) == "Gmaps analytics api/postgres")
+    // a branch without a ticket (main) says nothing about the stack
+    stack.branch = "main"
+    #expect(dockerRowName(stack, workspaces: ConductorWorkspaces()) == "x/postgres")
+}

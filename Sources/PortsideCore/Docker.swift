@@ -15,6 +15,8 @@ public struct DockerContainer: Equatable {
     public let project: String?
     public let service: String?
     public let workingDir: String?
+    /// The branch checked out where the stack lives, filled in by the scanner.
+    public var branch: String?
 
     public init(id: String = "", name: String, image: String,
                 project: String? = nil, service: String? = nil, workingDir: String? = nil) {
@@ -107,7 +109,8 @@ public func stopContainer(id: String, force: Bool) async -> KillOutcome {
 ///
 /// 1. A compose stack inside a Conductor workspace: `GMaps link/postgres`.
 ///    `chennai-postgres-1` is compose's construction from the directory, so a
-///    renamed workspace never appears in it.
+///    renamed workspace never appears in it. Outside one, the branch its
+///    directory has checked out says what it's for: `Gmaps analytics api/postgres`.
 /// 2. A container named after a ticket whose branch Conductor knows:
 ///    `che1341-pg` → `Better MKT attribution/pg`. Agents name throwaway
 ///    containers this way, and a bare ticket number says nothing.
@@ -119,6 +122,9 @@ public func dockerRowName(_ container: DockerContainer, workspaces: ConductorWor
     if let service, let dir = container.workingDir,
        let workspace = conductorWorkspace(for: dir, names: workspaces.names) {
         return "\(workspace.name)/\(service)"
+    }
+    if let service, let branch = container.branch, branchTicket(branch) != nil {
+        return "\(branchTitle(branch))/\(service)"
     }
     if let (ticket, rest) = ticketed(container, workspaces) {
         let what = service ?? rest

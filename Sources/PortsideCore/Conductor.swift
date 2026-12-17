@@ -15,6 +15,9 @@ public struct ConductorWorkspaces: Equatable {
     /// name containers after the ticket (`che1341-pg`), and nothing else ties
     /// a `docker run` container back to where it came from.
     public var byTicket: [String: Ticketed] = [:]
+    /// The repositories Conductor manages, whose local branches can name a
+    /// ticket no workspace carries any more.
+    public var repoRoots: [String] = []
 
     public struct Ticketed: Equatable {
         public let name: String
@@ -40,7 +43,53 @@ func conductorWorkspaces() async -> ConductorWorkspaces {
         "SELECT workspace_path, IFNULL(workspace_name, ''), IFNULL(directory_name, ''), "
             + "IFNULL(branch, ''), IFNULL(state, '') FROM workspaces ORDER BY updated_at;",
     ])
-    return parseConductorWorkspaces(out)
+    var result = parseConductorWorkspaces(out)
+    result.repoRoots = await Shell.run("/usr/bin/sqlite3", [
+        "-readonly", "file:\(db)?mode=ro", "SELECT root_path FROM repos WHERE root_path != '';",
+    ]).split(whereSeparator: \.isNewline).map(String.init)
+    return result
+}
+
+/// Ticket → readable name, from the local branches of these repositories:
+/// `CHE-1320/free-prompt-generation` names `che1320` "Free prompt generation".
+/// A ticket with several branches names nothing: there's no telling which.
+func gitBranchTickets(_ repos: [String]) async -> [String: String] {
+    var found: [String: String?] = [:]
+    for repo in repos {
+        let out = await Shell.run("/usr/bin/git", ["-C", repo, "for-each-ref", "refs/heads",
+                                                   "--format=%(refname:short)"])
+        for branch in out.split(whereSeparator: \.isNewline).map(String.init) {
+            guard let ticket = branchTicket(branch) else { continue }
+            let name = branchTitle(branch)
+            if let existing = found[ticket], existing != name { found[ticket] = .some(nil) }
+            else { found[ticket] = name }
+        }
+    }
+    return found.compactMapValues { $0 }
+}
+
+/// What a branch is about, readable: `CHE-1144/gmaps-analytics-api` →
+/// "Gmaps analytics api". The ticket and any owner prefix are dropped; a
+/// branch with nothing after its ticket keeps its full name.
+public func branchTitle(_ branch: String) -> String {
+    let after = branch.firstMatch(of: #/(?i)(?:^|/)[a-z]{2,10}-\d{1,6}[/_-]?/#)
+        .map { String(branch[$0.range.upperBound...]) } ?? branch
+    let slug = after.split(separator: "/").last.map(String.init) ?? after
+    let words = slug.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+    guard let first = words.first else { return branch }
+    return first.uppercased() + words.dropFirst()
+}
+
+/// The branch checked out in `dir`, read from `.git` without running git: a
+/// directory in a clone, a `gitdir:` pointer file in a worktree.
+public func checkedOutBranch(_ dir: String,
+                             read: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }) -> String? {
+    var gitDir = dir + "/.git"
+    if let pointer = read(gitDir), pointer.hasPrefix("gitdir:") {
+        gitDir = pointer.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    guard let head = read(gitDir + "/HEAD"), head.hasPrefix("ref: refs/heads/") else { return nil }
+    return head.dropFirst("ref: refs/heads/".count).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// Unit separator: names and paths contain spaces and, in principle, tabs.

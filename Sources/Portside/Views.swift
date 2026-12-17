@@ -226,12 +226,17 @@ struct ListenerRow: View {
                             .font(.system(size: 13))
                             .lineLimit(1)
                             .foregroundStyle(row.isListening ? .primary : .secondary)
+                            .help(row.title)
                     }
                     if row.pinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9))
                             .foregroundStyle(.tertiary)
                     }
+                }
+                // tags ride the second line, so the name gets the full width
+                HStack(spacing: 6) {
+                    secondaryLine
                     if let runtime = row.listener?.runtime {
                         RuntimePill(text: runtime)
                     }
@@ -244,7 +249,6 @@ struct ListenerRow: View {
                             .help("Bound to \(bind.host):\(row.port) — reachable from your network, not only this Mac")
                     }
                 }
-                secondaryLine
             }
 
             Spacer(minLength: 4)

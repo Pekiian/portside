@@ -48,6 +48,18 @@ public actor PortScanner {
         let anyWorkspace = pids.contains { cache[$0]?.cwd?.contains(workspaceRoot) == true }
             || !containers.isEmpty
         conductor = anyWorkspace ? await conductorWorkspaces() : ConductorWorkspaces()
+        // a ticket no workspace carries any more may still have a local branch
+        let unresolved = containers.values.contains { c in
+            [c.project, c.name].compactMap { $0 }.contains { name in
+                nameTicket(name).map { conductor.byTicket[$0.ticket] == nil } ?? false
+            }
+        }
+        if unresolved {
+            for (ticket, name) in await gitBranchTickets(conductor.repoRoots)
+            where conductor.byTicket[ticket] == nil {
+                conductor.byTicket[ticket] = .init(name: name, archived: false)
+            }
+        }
         let workspaceNames = conductor.names
 
         for i in listeners.indices {
@@ -65,7 +77,8 @@ public actor PortScanner {
         }
 
         for i in listeners.indices where listeners[i].runtime == "Docker" {
-            guard let container = containers[listeners[i].port] else { continue }
+            guard var container = containers[listeners[i].port] else { continue }
+            container.branch = container.workingDir.flatMap { checkedOutBranch($0) }
             listeners[i].projectName = dockerRowName(container, workspaces: conductor)
             listeners[i].orphanReason = dockerOrphanReason(container, workspaces: conductor)
             listeners[i].detail = container.image
