@@ -135,12 +135,13 @@ import Foundation
 @Test func renamedConductorWorkspacesUseTheirDisplayName() {
     // Conductor renames a workspace in its own database and never touches the
     // directory, so the folder stays `warsaw` for a workspace called "Marketing"
-    let rows = "/Users/pedro/conductor/workspaces/core/warsaw\tMarketing\n"
-             + "/Users/pedro/conductor/workspaces/Black Pearl Ventures/davis\tPearl Work\n"
-             + "malformed-line-with-no-tab\n"
-    let names = parseConductorWorkspaces(rows)
+    let rows = row("/Users/pedro/conductor/workspaces/core/warsaw", "Marketing")
+             + row("/Users/pedro/conductor/workspaces/Black Pearl Ventures/davis", "Pearl Work")
+             + row("/Users/pedro/conductor/workspaces/core/quito", "")
+             + "malformed-line-with-no-separator\n"
+    let names = parseConductorWorkspaces(rows).names
     #expect(names.count == 2)
-    // paths and names both contain spaces, so only the first tab splits
+    // paths and names both contain spaces
     #expect(names["/Users/pedro/conductor/workspaces/Black Pearl Ventures/davis"] == "Pearl Work")
 
     #expect(checkoutName(cwd: "/Users/pedro/conductor/workspaces/core/warsaw", workspaceNames: names) == "Marketing")
@@ -181,4 +182,32 @@ import Foundation
     // a dotfiles repo in home never groups everything outside a checkout
     #expect(repoRoot(of: home + "/scratch/server", homeDir: home, hasGit: hasGit) == nil)
     #expect(repoRoot(of: "/tmp/wa-gateway", homeDir: home, hasGit: hasGit) == nil)
+}
+
+/// One row as `conductorWorkspaces()` reads it.
+private func row(_ path: String, _ name: String, dir: String = "", branch: String = "",
+                 state: String = "ready") -> String {
+    [path, name, dir, branch, state].joined(separator: "\u{1F}") + "\n"
+}
+
+@Test func ticketsTieContainersToWorkspaces() {
+    #expect(branchTicket("CHE-1341/marketing-send-links") == "che1341")
+    #expect(branchTicket("pedro/che-77-fix") == "che77")
+    #expect(branchTicket("Pekiian/i8mv2") == nil)
+    #expect(branchTicket("main") == nil)
+    #expect(nameTicket("che1341-pg")! == ("che1341", "pg"))
+    #expect(nameTicket("che1144")! == ("che1144", ""))
+    #expect(nameTicket("CHE-1320_localstack")! == ("che1320", "localstack"))
+    #expect(nameTicket("pendientes-gateway") == nil)
+
+    let w = parseConductorWorkspaces(
+        row("/w/core/tripoli", "Better MKT attribution", dir: "tripoli",
+            branch: "CHE-1341/marketing-send-links", state: "archived")
+        // a ticket reused by a live workspace wins over the archived one
+        + row("/w/core/lima", "", dir: "lima", branch: "CHE-500/a", state: "ready")
+        + row("/w/core/old", "", dir: "old", branch: "CHE-500/b", state: "archived"))
+    #expect(w.byTicket["che1341"] == .init(name: "Better MKT attribution", archived: true))
+    #expect(w.byTicket["che500"] == .init(name: "lima", archived: false))
+    #expect(w.isArchived("/w/core/tripoli/.context"))
+    #expect(!w.isArchived("/w/core/tripoli-2"))
 }

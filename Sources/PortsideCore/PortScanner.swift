@@ -44,9 +44,23 @@ public actor PortScanner {
         // only pay for the lookup when something actually runs from a workspace —
         // for a container that's the stack's directory, not the host process's
         let workspaceRoot = "/conductor/workspaces/"
+        // — and for any container, which may be named after a workspace's ticket
         let anyWorkspace = pids.contains { cache[$0]?.cwd?.contains(workspaceRoot) == true }
-            || containers.values.contains { $0.workingDir?.contains(workspaceRoot) == true }
-        workspaceNames = anyWorkspace ? await conductorWorkspaceNames() : [:]
+            || !containers.isEmpty
+        conductor = anyWorkspace ? await conductorWorkspaces() : ConductorWorkspaces()
+        // a ticket no workspace carries any more may still have a local branch
+        let unresolved = containers.values.contains { c in
+            [c.project, c.name].compactMap { $0 }.contains { name in
+                nameTicket(name).map { conductor.byTicket[$0.ticket] == nil } ?? false
+            }
+        }
+        if unresolved {
+            for (ticket, name) in await gitBranchTickets(conductor.repoRoots)
+            where conductor.byTicket[ticket] == nil {
+                conductor.byTicket[ticket] = .init(name: name, archived: false)
+            }
+        }
+        let workspaceNames = conductor.names
 
         for i in listeners.indices {
             guard let info = cache[listeners[i].pid] else { continue }
@@ -63,8 +77,13 @@ public actor PortScanner {
         }
 
         for i in listeners.indices where listeners[i].runtime == "Docker" {
-            guard let container = containers[listeners[i].port] else { continue }
-            listeners[i].projectName = dockerRowName(container, workspaceNames: workspaceNames)
+            guard var container = containers[listeners[i].port] else { continue }
+            container.branch = container.workingDir.flatMap { checkedOutBranch($0) }
+            if container.project == nil, let created = container.created {
+                container.creatorDir = creatorDirectory(for: container, created: created)
+            }
+            listeners[i].projectName = dockerRowName(container, workspaces: conductor)
+            listeners[i].orphanReason = dockerOrphanReason(container, workspaces: conductor)
             listeners[i].detail = container.image
             listeners[i].containerID = container.id.isEmpty ? nil : container.id
             // Terminal, Finder and the editors should land on the compose stack.
@@ -100,7 +119,26 @@ public actor PortScanner {
 
     /// Conductor's display names, refreshed once per scan: renaming a workspace
     /// changes nothing on disk, so a cached name would never catch up.
-    private var workspaceNames: [String: String] = [:]
+    private var conductor = ConductorWorkspaces()
+    /// Container id → where the session that started it was working; nil
+    /// inside when no transcript names it. Never evicted: ids are never reused.
+    private var creatorCache: [String: String?] = [:]
+
+    /// What's known so far; the search itself runs in the background, once
+    /// per container, so a scan never waits on it. The row is renamed on the
+    /// scan after it finishes.
+    private func creatorDirectory(for container: DockerContainer, created: Date) -> String? {
+        if let known = creatorCache[container.id] { return known }
+        creatorCache[container.id] = .some(nil)   // in flight: don't start another
+        let (id, name) = (container.id, container.name)
+        Task.detached(priority: .utility) { [weak self] in
+            let dir = await containerCreatorDirectory(name: name, created: created)
+            await self?.setCreator(dir, for: id)
+        }
+        return nil
+    }
+
+    private func setCreator(_ dir: String?, for id: String) { creatorCache[id] = .some(dir) }
 
     private func ensureCached(pids: [Int]) async {
         // a recycled pid gets a fresh start time — drop the previous tenant's info

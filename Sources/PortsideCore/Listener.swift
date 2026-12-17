@@ -87,6 +87,8 @@ public struct Listener: Identifiable, Equatable {
     /// The container behind a Docker-published port. Stopping goes through
     /// Docker with this, never through `pid`, which is Docker itself.
     public var containerID: String?
+    /// Why this looks left over (its Conductor workspace is archived), or nil.
+    public var orphanReason: String?
     /// The repository the row runs from, or its compose stack sits in — what
     /// "stop all in this workspace" groups by — and the name to call it.
     public var workspacePath: String?

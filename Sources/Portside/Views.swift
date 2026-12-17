@@ -226,21 +226,29 @@ struct ListenerRow: View {
                             .font(.system(size: 13))
                             .lineLimit(1)
                             .foregroundStyle(row.isListening ? .primary : .secondary)
+                            .help(row.title)
                     }
                     if row.pinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9))
                             .foregroundStyle(.tertiary)
                     }
+                }
+                // tags ride the second line, so the name gets the full width
+                HStack(spacing: 6) {
+                    secondaryLine
                     if let runtime = row.listener?.runtime {
                         RuntimePill(text: runtime)
+                    }
+                    if let reason = row.listener?.orphanReason {
+                        OutlinePill(text: "archived", color: .orange)
+                            .help("\(reason) Probably left over: safe to stop.")
                     }
                     if let bind = row.listener?.bind, bind.isWildcard {
                         LANPill()
                             .help("Bound to \(bind.host):\(row.port) — reachable from your network, not only this Mac")
                     }
                 }
-                secondaryLine
             }
 
             Spacer(minLength: 4)
@@ -568,13 +576,20 @@ extension Animation {
 /// too. Outlined rather than filled so it reads as a note about the row instead
 /// of a second runtime tag.
 struct LANPill: View {
+    var body: some View { OutlinePill(text: "LAN", color: .secondary) }
+}
+
+/// A note about the row, outlined so it never reads as a runtime tag.
+struct OutlinePill: View {
+    let text: String
+    let color: Color
     var body: some View {
-        Text("LAN")
+        Text(text)
             .font(.system(size: 10, weight: .medium))
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1))
-            .foregroundStyle(.secondary)
+            .overlay(Capsule().strokeBorder(color.opacity(0.45), lineWidth: 1))
+            .foregroundStyle(color)
     }
 }
 
