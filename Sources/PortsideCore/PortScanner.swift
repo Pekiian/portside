@@ -44,9 +44,11 @@ public actor PortScanner {
         // only pay for the lookup when something actually runs from a workspace —
         // for a container that's the stack's directory, not the host process's
         let workspaceRoot = "/conductor/workspaces/"
+        // — and for any container, which may be named after a workspace's ticket
         let anyWorkspace = pids.contains { cache[$0]?.cwd?.contains(workspaceRoot) == true }
-            || containers.values.contains { $0.workingDir?.contains(workspaceRoot) == true }
-        workspaceNames = anyWorkspace ? await conductorWorkspaceNames() : [:]
+            || !containers.isEmpty
+        conductor = anyWorkspace ? await conductorWorkspaces() : ConductorWorkspaces()
+        let workspaceNames = conductor.names
 
         for i in listeners.indices {
             guard let info = cache[listeners[i].pid] else { continue }
@@ -64,7 +66,8 @@ public actor PortScanner {
 
         for i in listeners.indices where listeners[i].runtime == "Docker" {
             guard let container = containers[listeners[i].port] else { continue }
-            listeners[i].projectName = dockerRowName(container, workspaceNames: workspaceNames)
+            listeners[i].projectName = dockerRowName(container, workspaces: conductor)
+            listeners[i].orphanReason = dockerOrphanReason(container, workspaces: conductor)
             listeners[i].detail = container.image
             listeners[i].containerID = container.id.isEmpty ? nil : container.id
             // Terminal, Finder and the editors should land on the compose stack.
@@ -100,7 +103,7 @@ public actor PortScanner {
 
     /// Conductor's display names, refreshed once per scan: renaming a workspace
     /// changes nothing on disk, so a cached name would never catch up.
-    private var workspaceNames: [String: String] = [:]
+    private var conductor = ConductorWorkspaces()
 
     private func ensureCached(pids: [Int]) async {
         // a recycled pid gets a fresh start time — drop the previous tenant's info

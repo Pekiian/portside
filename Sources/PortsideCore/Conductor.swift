@@ -5,33 +5,82 @@ import Foundation
 // owner calls "Marketing". Reading the directory name shows a word they don't
 // recognise — the rename only ever existed in Conductor's UI.
 
-/// Workspace directory → the name Conductor shows for it. Empty when Conductor
-/// isn't installed, the schema moved, or nothing has been renamed.
-func conductorWorkspaceNames() async -> [String: String] {
-    let db = NSHomeDirectory() + "/Library/Application Support/com.conductor.app/conductor.db"
-    guard FileManager.default.fileExists(atPath: db) else { return [:] }
+/// What Portside reads from Conductor's database.
+public struct ConductorWorkspaces: Equatable {
+    /// Workspace directory → the name the user gave it. Only renamed ones.
+    public var names: [String: String] = [:]
+    /// Directories of workspaces Conductor has archived.
+    public var archived: Set<String> = []
+    /// Ticket key (`che1341`) → the workspace whose branch carries it. Agents
+    /// name containers after the ticket (`che1341-pg`), and nothing else ties
+    /// a `docker run` container back to where it came from.
+    public var byTicket: [String: Ticketed] = [:]
 
-    // read-only URI so a running Conductor is never blocked or modified
+    public struct Ticketed: Equatable {
+        public let name: String
+        public let archived: Bool
+    }
+
+    public init() {}
+
+    public func isArchived(_ dir: String) -> Bool {
+        archived.contains { dir == $0 || dir.hasPrefix($0 + "/") }
+    }
+}
+
+/// Empty when Conductor isn't installed or the schema moved.
+func conductorWorkspaces() async -> ConductorWorkspaces {
+    let db = NSHomeDirectory() + "/Library/Application Support/com.conductor.app/conductor.db"
+    guard FileManager.default.fileExists(atPath: db) else { return ConductorWorkspaces() }
+
+    // read-only URI so a running Conductor is never blocked or modified.
+    // Oldest first, so a ticket reused by a newer workspace resolves to it.
     let out = await Shell.run("/usr/bin/sqlite3", [
-        "-readonly", "-separator", "\t", "file:\(db)?mode=ro",
-        "SELECT workspace_path, workspace_name FROM workspaces "
-            + "WHERE workspace_name IS NOT NULL AND workspace_name != '';",
+        "-readonly", "-separator", fieldSeparator, "file:\(db)?mode=ro",
+        "SELECT workspace_path, IFNULL(workspace_name, ''), IFNULL(directory_name, ''), "
+            + "IFNULL(branch, ''), IFNULL(state, '') FROM workspaces ORDER BY updated_at;",
     ])
     return parseConductorWorkspaces(out)
 }
 
-/// Parse the tab-separated `path<TAB>name` rows. Paths contain spaces
-/// ("Black Pearl Ventures"), names can too, so only the first tab splits.
-public func parseConductorWorkspaces(_ out: String) -> [String: String] {
-    var names: [String: String] = [:]
+/// Unit separator: names and paths contain spaces and, in principle, tabs.
+let fieldSeparator = "\u{1F}"
+
+/// Parse `path␟name␟directory␟branch␟state` rows.
+public func parseConductorWorkspaces(_ out: String) -> ConductorWorkspaces {
+    var result = ConductorWorkspaces()
     for line in out.split(whereSeparator: \.isNewline) {
-        guard let tab = line.firstIndex(of: "\t") else { continue }
-        let path = String(line[..<tab])
-        let name = String(line[line.index(after: tab)...])
-        guard !path.isEmpty, !name.isEmpty else { continue }
-        names[path] = name
+        let f = line.split(separator: Character(fieldSeparator), omittingEmptySubsequences: false).map(String.init)
+        guard f.count == 5, !f[0].isEmpty else { continue }
+        let (path, name, directory, branch, state) = (f[0], f[1], f[2], f[3], f[4])
+        let archived = state == "archived"
+        if !name.isEmpty { result.names[path] = name }
+        if archived { result.archived.insert(path) }
+        if let ticket = branchTicket(branch) {
+            let label = name.isEmpty ? directory : name
+            // a live workspace beats an archived one with the same ticket
+            if !label.isEmpty, !archived || result.byTicket[ticket]?.archived != false {
+                result.byTicket[ticket] = .init(name: label, archived: archived)
+            }
+        }
     }
-    return names
+    return result
+}
+
+/// `CHE-1341/marketing-send-links` or `pedro/che-1341-fix` → `che1341`.
+public func branchTicket(_ branch: String) -> String? {
+    let lower = branch.lowercased()
+    guard let m = lower.firstMatch(of: #/(?:^|/)([a-z]{2,10})-(\d{1,6})(?:$|[^0-9])/#) else { return nil }
+    return String(m.1) + String(m.2)
+}
+
+/// `che1341-pg` → (`che1341`, `pg`), `che1144` → (`che1144`, ``). The ticket
+/// leads the name; the dash inside it is optional because Docker names can't
+/// start a word with one the way branches do.
+public func nameTicket(_ name: String) -> (ticket: String, rest: String)? {
+    let lower = name.lowercased()
+    guard let m = lower.prefixMatch(of: #/([a-z]{2,10})-?(\d{1,6})(?![0-9])[-_]?(.*)/#) else { return nil }
+    return (String(m.1) + String(m.2), String(m.3))
 }
 
 /// The workspace a path sits in, and how far below it the path goes.

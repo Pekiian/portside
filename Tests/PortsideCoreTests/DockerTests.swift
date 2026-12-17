@@ -54,15 +54,16 @@ import Testing
       "Ports":[{"IP":"0.0.0.0","PrivatePort":5432,"PublicPort":55433,"Type":"tcp"}]}]
     """
     let map = parseDockerContainers(fromJSON: json)
-    let names = ["/Users/pedro/conductor/workspaces/core/chennai": "GMaps link"]
+    var w = ConductorWorkspaces()
+    w.names = ["/Users/pedro/conductor/workspaces/core/chennai": "GMaps link"]
 
-    #expect(dockerRowName(map[5544]!, workspaceNames: names) == "GMaps link/postgres")
+    #expect(dockerRowName(map[5544]!, workspaces: w) == "GMaps link/postgres")
     // a stack outside any workspace still beats the container's own name
-    #expect(dockerRowName(map[5433]!, workspaceNames: names) == "wa-gateway/postgres")
+    #expect(dockerRowName(map[5433]!, workspaces: w) == "wa-gateway/postgres")
     // plain `docker run`, no compose labels: keep the container name
-    #expect(dockerRowName(map[55433]!, workspaceNames: names) == "one-off-eval")
+    #expect(dockerRowName(map[55433]!, workspaces: w) == "one-off-eval")
     // without Conductor the stack directory is the best available name
-    #expect(dockerRowName(map[5544]!, workspaceNames: [:]) == "chennai/postgres")
+    #expect(dockerRowName(map[5544]!, workspaces: ConductorWorkspaces()) == "chennai/postgres")
 }
 
 @Test func containerDirectoryIsWhereTheStackLives() {
@@ -76,4 +77,34 @@ import Testing
     // started with plain `docker run`: nowhere to open, so offer nothing
     #expect(containerDirectory(container(nil)) == nil)
     #expect(containerDirectory(container("")) == nil)
+}
+
+@Test func ticketNamedContainersShowTheirWorkspace() {
+    var w = ConductorWorkspaces()
+    w.byTicket = ["che1341": .init(name: "Better MKT attribution", archived: true),
+                  "che500": .init(name: "lima", archived: false)]
+    w.archived = ["/w/core/tripoli"]
+    let run = DockerContainer(name: "che1341-pg", image: "postgres:16")
+    // a bare ticket number says nothing; the workspace behind it does
+    #expect(dockerRowName(run, workspaces: w) == "Better MKT attribution/pg")
+    #expect(dockerOrphanReason(run, workspaces: w) != nil)
+    let live = DockerContainer(name: "che500-redis", image: "redis")
+    #expect(dockerRowName(live, workspaces: w) == "lima/redis")
+    #expect(dockerOrphanReason(live, workspaces: w) == nil)
+    // compose: the ticket is the project, the service names the container
+    let stack = DockerContainer(name: "che500-postgres-1", image: "postgres", project: "che500",
+                                service: "postgres", workingDir: "/w/core/elsewhere")
+    #expect(dockerRowName(stack, workspaces: w) == "lima/postgres")
+    // no ticket match: the stack's directory beats compose's project name
+    let unknown = DockerContainer(name: "che1144-postgres-1", image: "postgres", project: "che1144",
+                                  service: "postgres", workingDir: "/w/core/wellington-api-5b")
+    #expect(dockerRowName(unknown, workspaces: w) == "wellington-api-5b/postgres")
+    // an archived workspace by directory, even without a ticket
+    let inArchived = DockerContainer(name: "x-db-1", image: "postgres", project: "x",
+                                     service: "db", workingDir: "/w/core/tripoli/.context")
+    #expect(dockerOrphanReason(inArchived, workspaces: w) != nil)
+    // a gone compose directory alone isn't left over: the WhatsApp gateway lives like that
+    let gone = DockerContainer(name: "wa", image: "postgres", project: "wa-gateway",
+                               service: "postgres", workingDir: "/tmp/wa-gateway")
+    #expect(dockerOrphanReason(gone, workspaces: w) == nil)
 }

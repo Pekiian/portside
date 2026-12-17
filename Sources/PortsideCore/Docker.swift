@@ -102,19 +102,54 @@ public func stopContainer(id: String, force: Bool) async -> KillOutcome {
     }
 }
 
-/// What a container row leads with.
+/// What a container row leads with: the workspace the user knows, then what
+/// the container is within it.
 ///
-/// `chennai-postgres-1` is compose's own construction — stack, service, replica
-/// index — and the stack is named after a directory, so a renamed workspace
-/// never appears in it. Compose labels carry the stack's directory, which maps
-/// back to the workspace the user actually knows: `GMaps link/postgres`.
-/// Containers started outside compose keep their own name.
-public func dockerRowName(_ container: DockerContainer, workspaceNames: [String: String]) -> String {
-    guard let service = container.service, !service.isEmpty else { return container.name }
-    let workspace = container.workingDir
-        .flatMap { conductorWorkspace(for: $0, names: workspaceNames)?.name }
-    guard let stack = workspace ?? container.project, !stack.isEmpty else { return container.name }
+/// 1. A compose stack inside a Conductor workspace: `GMaps link/postgres`.
+///    `chennai-postgres-1` is compose's construction from the directory, so a
+///    renamed workspace never appears in it.
+/// 2. A container named after a ticket whose branch Conductor knows:
+///    `che1341-pg` → `Better MKT attribution/pg`. Agents name throwaway
+///    containers this way, and a bare ticket number says nothing.
+/// 3. Any other compose stack: its directory, then compose's project name.
+/// 4. A plain `docker run` container keeps its own name.
+public func dockerRowName(_ container: DockerContainer, workspaces: ConductorWorkspaces) -> String {
+    let service = container.service.flatMap { $0.isEmpty ? nil : $0 }
+
+    if let service, let dir = container.workingDir,
+       let workspace = conductorWorkspace(for: dir, names: workspaces.names) {
+        return "\(workspace.name)/\(service)"
+    }
+    if let (ticket, rest) = ticketed(container, workspaces) {
+        let what = service ?? rest
+        return what.isEmpty ? ticket.name : "\(ticket.name)/\(what)"
+    }
+    guard let service else { return container.name }
+    let stack = containerDirectory(container).flatMap { checkoutName(cwd: $0) } ?? container.project
+    guard let stack, !stack.isEmpty else { return container.name }
     return "\(stack)/\(service)"
+}
+
+/// Why the container is probably left over, or nil: the Conductor workspace
+/// it belongs to, by directory or by ticket, is archived. A missing compose
+/// directory doesn't count — a long-lived stack outlives its checkout and is
+/// still in use.
+public func dockerOrphanReason(_ container: DockerContainer, workspaces: ConductorWorkspaces) -> String? {
+    if let dir = container.workingDir, workspaces.isArchived(dir) {
+        return "Its Conductor workspace is archived."
+    }
+    if let (ticket, _) = ticketed(container, workspaces), ticket.archived {
+        return "Its Conductor workspace, \(ticket.name), is archived."
+    }
+    return nil
+}
+
+private func ticketed(_ c: DockerContainer, _ w: ConductorWorkspaces)
+    -> (ConductorWorkspaces.Ticketed, rest: String)? {
+    for name in [c.project, c.name].compactMap({ $0 }) {
+        if let (key, rest) = nameTicket(name), let ticket = w.byTicket[key] { return (ticket, rest) }
+    }
+    return nil
 }
 
 /// The directory to open for a container: where its compose file lives, but
