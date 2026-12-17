@@ -132,3 +132,34 @@ import Testing
     stack.branch = "main"
     #expect(dockerRowName(stack, workspaces: ConductorWorkspaces()) == "x/postgres")
 }
+
+@Test func dockerRunContainersBelongToTheSessionThatStartedThem() {
+    let created = Date(timeIntervalSince1970: 1_797_000_000)
+    func entry(_ offset: TimeInterval, cwd: String, _ command: String) -> String {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let line: [String: Any] = ["timestamp": f.string(from: created.addingTimeInterval(offset)), "cwd": cwd,
+                                   "message": ["content": [["type": "tool_use", "input": ["command": command]]]]]
+        return String(data: try! JSONSerialization.data(withJSONObject: line), encoding: .utf8)!
+    }
+    let run = "docker run -d --name che1413-postgres -p 5413:5432 postgres:latest"
+    let transcript = [
+        entry(-0.2, cwd: "/w/core/bishkek", run),
+        // a later mention of the same command is not the one that created it
+        entry(3600, cwd: "/w/portside/bordeaux", run),
+        // a different container whose name merely starts the same
+        entry(-1, cwd: "/w/core/other", "docker run --name che1413-postgres-2 postgres"),
+    ].joined(separator: "\n")
+    #expect(creatorDirectory(transcript: transcript, name: "che1413-postgres", created: created)?.dir
+            == "/w/core/bishkek")
+    #expect(creatorDirectory(transcript: entry(3600, cwd: "/x", run), name: "che1413-postgres",
+                             created: created) == nil)
+
+    var w = ConductorWorkspaces()
+    w.names = ["/w/core/bishkek": "Pago en efectivo toggle"]
+    var c = DockerContainer(name: "che1413-postgres", image: "postgres:latest", created: created)
+    c.creatorDir = "/w/core/bishkek/apps/api"
+    #expect(dockerRowName(c, workspaces: w) == "Pago en efectivo toggle/postgres")
+    #expect(containerDirectory(c) == "/w/core/bishkek/apps/api")
+    w.archived = ["/w/core/bishkek"]
+    #expect(dockerOrphanReason(c, workspaces: w) != nil)
+}

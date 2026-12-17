@@ -17,9 +17,16 @@ public struct DockerContainer: Equatable {
     public let workingDir: String?
     /// The branch checked out where the stack lives, filled in by the scanner.
     public var branch: String?
+    /// When Docker created it, to find the session that did.
+    public let created: Date?
+    /// Where the agent session that ran `docker run` for it was working.
+    /// Filled in by the scanner for containers without compose labels.
+    public var creatorDir: String?
 
     public init(id: String = "", name: String, image: String,
-                project: String? = nil, service: String? = nil, workingDir: String? = nil) {
+                project: String? = nil, service: String? = nil, workingDir: String? = nil,
+                created: Date? = nil) {
+        self.created = created
         self.id = id
         self.name = name
         self.image = image
@@ -54,7 +61,8 @@ public func parseDockerContainers(fromJSON json: String) -> [Int: DockerContaine
                 name: name, image: image,
                 project: labels["com.docker.compose.project"],
                 service: labels["com.docker.compose.service"],
-                workingDir: labels["com.docker.compose.project.working_dir"]
+                workingDir: labels["com.docker.compose.project.working_dir"],
+                created: (container["Created"] as? Int).map { Date(timeIntervalSince1970: TimeInterval($0)) }
             )
         }
     }
@@ -126,6 +134,13 @@ public func dockerRowName(_ container: DockerContainer, workspaces: ConductorWor
     if let service, let branch = container.branch, branchTicket(branch) != nil {
         return "\(branchTitle(branch))/\(service)"
     }
+    // `docker run` from an agent session: the workspace it ran in, then what
+    // the container is — its name without the ticket it's prefixed with
+    if service == nil, let dir = container.creatorDir,
+       let workspace = conductorWorkspace(for: dir, names: workspaces.names)?.name ?? checkoutName(cwd: dir) {
+        let rest = nameTicket(container.name)?.rest ?? ""
+        return "\(workspace)/\(rest.isEmpty ? container.name : rest)"
+    }
     if let (ticket, rest) = ticketed(container, workspaces) {
         let what = service ?? rest
         return what.isEmpty ? ticket.name : "\(ticket.name)/\(what)"
@@ -141,7 +156,7 @@ public func dockerRowName(_ container: DockerContainer, workspaces: ConductorWor
 /// directory doesn't count — a long-lived stack outlives its checkout and is
 /// still in use.
 public func dockerOrphanReason(_ container: DockerContainer, workspaces: ConductorWorkspaces) -> String? {
-    if let dir = container.workingDir, workspaces.isArchived(dir) {
+    if let dir = container.workingDir ?? container.creatorDir, workspaces.isArchived(dir) {
         return "Its Conductor workspace is archived."
     }
     if let (ticket, _) = ticketed(container, workspaces), ticket.archived {
@@ -163,7 +178,7 @@ private func ticketed(_ c: DockerContainer, _ w: ConductorWorkspaces)
 /// should open the checkout, not the dotfolder. Nil when the container wasn't
 /// started by compose, since the Docker helper's own storage is no use to anyone.
 public func containerDirectory(_ container: DockerContainer) -> String? {
-    guard let dir = container.workingDir, !dir.isEmpty else { return nil }
+    guard let dir = container.workingDir ?? container.creatorDir, !dir.isEmpty else { return nil }
     let parts = dir.split(separator: "/").map(String.init)
     guard let leaf = parts.last, leaf.hasPrefix("."), parts.count > 1 else { return dir }
     return "/" + parts.dropLast().joined(separator: "/")

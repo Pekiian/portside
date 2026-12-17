@@ -79,6 +79,9 @@ public actor PortScanner {
         for i in listeners.indices where listeners[i].runtime == "Docker" {
             guard var container = containers[listeners[i].port] else { continue }
             container.branch = container.workingDir.flatMap { checkedOutBranch($0) }
+            if container.project == nil, let created = container.created {
+                container.creatorDir = creatorDirectory(for: container, created: created)
+            }
             listeners[i].projectName = dockerRowName(container, workspaces: conductor)
             listeners[i].orphanReason = dockerOrphanReason(container, workspaces: conductor)
             listeners[i].detail = container.image
@@ -117,6 +120,25 @@ public actor PortScanner {
     /// Conductor's display names, refreshed once per scan: renaming a workspace
     /// changes nothing on disk, so a cached name would never catch up.
     private var conductor = ConductorWorkspaces()
+    /// Container id → where the session that started it was working; nil
+    /// inside when no transcript names it. Never evicted: ids are never reused.
+    private var creatorCache: [String: String?] = [:]
+
+    /// What's known so far; the search itself runs in the background, once
+    /// per container, so a scan never waits on it. The row is renamed on the
+    /// scan after it finishes.
+    private func creatorDirectory(for container: DockerContainer, created: Date) -> String? {
+        if let known = creatorCache[container.id] { return known }
+        creatorCache[container.id] = .some(nil)   // in flight: don't start another
+        let (id, name) = (container.id, container.name)
+        Task.detached(priority: .utility) { [weak self] in
+            let dir = await containerCreatorDirectory(name: name, created: created)
+            await self?.setCreator(dir, for: id)
+        }
+        return nil
+    }
+
+    private func setCreator(_ dir: String?, for id: String) { creatorCache[id] = .some(dir) }
 
     private func ensureCached(pids: [Int]) async {
         // a recycled pid gets a fresh start time — drop the previous tenant's info
