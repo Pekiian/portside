@@ -622,7 +622,7 @@ struct RuntimePill: View {
         "Astro": 0xFF5D01, "Webpack": 0x2D7CB8, "Python": 0x4B8BBE, "Django": 0x44B78B,
         "Rails": 0xCC0000, "uvicorn": 0x2094F3, "gunicorn": 0x499848, "Postgres": 0x6699CC,
         "Redis": 0xFF4438, "MySQL": 0xF29111, "Mongo": 0x47A248, "Elasticsearch": 0xFEC514,
-        "Go": 0x00ADD8, "Bun": 0xE3B261,
+        "Go": 0x00ADD8, "Bun": 0xE3B261, "Android": 0x3DDC84,
     ]
 }
 
