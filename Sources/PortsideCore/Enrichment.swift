@@ -31,6 +31,8 @@ public func runtimeLabel(command: String, processName: String) -> String? {
         (["mongod"], "Mongo"),
         (["elasticsearch", "org.elasticsearch"], "Elasticsearch"),
         (["com.docker", "docker-proxy", "vpnkit", "orbstack", "orb "], "Docker"),
+        // the emulator is qemu plus netsimd for its network, both under emulator/
+        (["/emulator/qemu", "/emulator/netsimd", "qemu-system-aarch64", "qemu-system-x86_64"], "Android"),
         (["go run", "__debug_bin"], "Go"),
         (["node"], "Node"),
         (["python"], "Python"),
@@ -40,6 +42,15 @@ public func runtimeLabel(command: String, processName: String) -> String? {
         return rule.label
     }
     return nil
+}
+
+/// What an Android emulator row says on its second line: the virtual device
+/// it runs (`-avd Pixel_8`), since the checkout's package name says nothing
+/// about a port the emulator opened. Nil for anything else.
+public func androidEmulatorDetail(command: String) -> String? {
+    let args = command.split(separator: " ")
+    if let i = args.firstIndex(of: "-avd"), i + 1 < args.count { return "emulator · \(args[i + 1])" }
+    return command.contains("netsimd") ? "emulator network" : nil
 }
 
 /// System daemons hidden by default. Match by known name or by root-owned

@@ -211,3 +211,13 @@ private func row(_ path: String, _ name: String, dir: String = "", branch: Strin
     #expect(w.isArchived("/w/core/tripoli/.context"))
     #expect(!w.isArchived("/w/core/tripoli-2"))
 }
+
+@Test func androidEmulatorPortsSayWhatTheyAre() {
+    let qemu = "/w/core/havana/.context/tmp/android/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless -avd qa -no-window -no-audio"
+    let netsim = "/w/core/havana/.context/tmp/android/sdk/emulator/netsimd --host-dns=1.1.1.1,8.8.8.8"
+    #expect(runtimeLabel(command: qemu, processName: "qemu-system-aarch64-headless") == "Android")
+    #expect(runtimeLabel(command: netsim, processName: "netsimd") == "Android")
+    #expect(androidEmulatorDetail(command: qemu) == "emulator · qa")
+    #expect(androidEmulatorDetail(command: netsim) == "emulator network")
+    #expect(androidEmulatorDetail(command: "node server.js") == nil)
+}

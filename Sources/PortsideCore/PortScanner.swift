@@ -74,6 +74,9 @@ public actor PortScanner {
                                                workspaceNames: workspaceNames)
             listeners[i].startedAt = info.startedAt
             if !info.displayName.isEmpty { listeners[i].processName = info.displayName }
+            if info.runtime == "Android", let command = info.command {
+                listeners[i].detail = androidEmulatorDetail(command: command)
+            }
         }
 
         for i in listeners.indices where listeners[i].runtime == "Docker" {
