@@ -10,6 +10,10 @@ import Foundation
 public func runtimeLabel(command: String, processName: String) -> String? {
     let c = command.lowercased()
 
+    // a browser an agent drives over CDP; checked first since its flags
+    // (user-data-dir paths) can contain any of the needles below
+    if chromeDetail(command: command) != nil { return "Chrome" }
+
     // ordered: most specific first
     let rules: [(needles: [String], label: String)] = [
         (["vite"], "Vite"),
@@ -51,6 +55,16 @@ public func androidEmulatorDetail(command: String) -> String? {
     let args = command.split(separator: " ")
     if let i = args.firstIndex(of: "-avd"), i + 1 < args.count { return "emulator · \(args[i + 1])" }
     return command.contains("netsimd") ? "emulator network" : nil
+}
+
+/// What a Chrome row says on its second line, when the Chrome is one a script
+/// drives (headless, or opened for remote debugging) rather than the user's own
+/// browser. Nil for anything else.
+public func chromeDetail(command: String) -> String? {
+    let c = command.lowercased()
+    guard c.contains("chrom") else { return nil }
+    if c.contains("headless") { return "headless browser" }
+    return c.contains("--remote-debugging-port") ? "remote-debugging browser" : nil
 }
 
 /// System daemons hidden by default. Match by known name or by root-owned
