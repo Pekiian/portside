@@ -221,3 +221,17 @@ private func row(_ path: String, _ name: String, dir: String = "", branch: Strin
     #expect(androidEmulatorDetail(command: netsim) == "emulator network")
     #expect(androidEmulatorDetail(command: "node server.js") == nil)
 }
+
+@Test func headlessChromeSaysWhatItIs() {
+    let headless = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new --remote-debugging-port=9333 --user-data-dir=/tmp/che1411-dev/chrome-profile about:blank"
+    let debug = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9222"
+    let shell = "/Users/me/Library/Caches/ms-playwright/chromium_headless_shell-1200/chrome-mac/headless_shell --remote-debugging-pipe"
+    #expect(runtimeLabel(command: headless, processName: "Google Chrome") == "Chrome")
+    #expect(chromeDetail(command: headless) == "headless browser")
+    #expect(chromeDetail(command: debug) == "remote-debugging browser")
+    #expect(chromeDetail(command: shell) == "headless browser")
+    // the user's own browser, and other tools that happen to say headless
+    #expect(chromeDetail(command: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") == nil)
+    #expect(runtimeLabel(command: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", processName: "Google Chrome") == nil)
+    #expect(chromeDetail(command: "qemu-system-aarch64-headless -avd qa") == nil)
+}

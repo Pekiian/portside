@@ -77,6 +77,9 @@ public actor PortScanner {
             if info.runtime == "Android", let command = info.command {
                 listeners[i].detail = androidEmulatorDetail(command: command)
             }
+            if info.runtime == "Chrome", let command = info.command {
+                listeners[i].detail = chromeDetail(command: command)
+            }
         }
 
         for i in listeners.indices where listeners[i].runtime == "Docker" {
